@@ -20,6 +20,17 @@ import (
 	"github.com/tus/tusd/v2/pkg/handler"
 )
 
+func newTestUpload(store *S3Store) *s3Upload {
+	return &s3Upload{
+		store:        store,
+		info:         handler.FileInfo{Size: 100, Offset: 100},
+		uploadId:     "uploadId",
+		objectKey:    "uploadId",
+		objectBucket: "bucket",
+		multipartId:  "multipartId",
+	}
+}
+
 func TestS3StoreAsServerDataStore(t *testing.T) {
 	mockCtrl := gomock.NewController(t)
 	defer mockCtrl.Finish()
@@ -28,12 +39,7 @@ func TestS3StoreAsServerDataStore(t *testing.T) {
 	s3obj := NewMockS3API(mockCtrl)
 	store := New("bucket", s3obj)
 
-	upload := &s3Upload{
-		store:       &store,
-		info:        &handler.FileInfo{},
-		objectId:    "uploadId",
-		multipartId: "multipartId",
-	}
+	upload := newTestUpload(&store)
 
 	servableUpload := store.AsServableUpload(upload)
 	assert.NotNil(servableUpload)
@@ -59,15 +65,13 @@ func TestS3ServableUploadServeContent(t *testing.T) {
 		CacheControl:  aws.String("max-age=3600"),
 	}, nil)
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.Nil(err)
 
 	assert.Equal(http.StatusOK, w.Code)
@@ -98,16 +102,14 @@ func TestS3ServableUploadServeContentWithRange(t *testing.T) {
 		ETag:          aws.String("etag123"),
 	}, nil)
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("Range", "bytes=10-19")
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.Nil(err)
 
 	assert.Equal(http.StatusPartialContent, w.Code)
@@ -132,15 +134,13 @@ func TestS3ServableUploadServeContentInternalError(t *testing.T) {
 		Key:    aws.String("uploadId"),
 	}).Return(nil, expectedError)
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.Equal(expectedError, err)
 }
 
@@ -165,15 +165,13 @@ func TestS3ServableUploadServeContentIncomplete(t *testing.T) {
 		},
 	})
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.Equal(errIncompleteUpload, err)
 }
 
@@ -205,13 +203,11 @@ func TestS3ServableUploadServeContentRangeNotSatisfiable(t *testing.T) {
 		},
 	})
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 	w := httptest.NewRecorder()
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.NoError(err)
 	assert.Equal(http.StatusRequestedRangeNotSatisfiable, w.Code)
 	assert.Equal("bytes */100", w.Header().Get("Content-Range"))
@@ -238,8 +234,6 @@ func TestS3ServableUploadServeContentNotModified(t *testing.T) {
 				Response: &http.Response{
 					StatusCode: http.StatusNotModified,
 					Header: http.Header{
-						// We intentionally set Etag instead of ETag because Go's
-						// textproto.CanonicalMIMEHeaderKey normalizes it that way.
 						"Etag":          []string{`"some-other-etag"`},
 						"Cache-Control": []string{"max-age=3600"},
 						"Date":          []string{"Wed, 21 Oct 2015 07:28:00 GMT"},
@@ -249,13 +243,11 @@ func TestS3ServableUploadServeContentNotModified(t *testing.T) {
 		},
 	})
 
-	upload, err := store.GetUpload(context.Background(), "uploadId+multipartId")
-	assert.Nil(err)
-
+	upload := newTestUpload(&store)
 	servableUpload := store.AsServableUpload(upload)
 	w := httptest.NewRecorder()
 
-	err = servableUpload.ServeContent(context.Background(), w, r)
+	err := servableUpload.ServeContent(context.Background(), w, r)
 	assert.NoError(err)
 	assert.Equal(http.StatusNotModified, w.Code)
 	assert.Equal(`"some-other-etag"`, w.Header().Get("ETag"))
